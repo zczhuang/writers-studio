@@ -7,8 +7,8 @@ export const DRAFT_PREFIX = 'ws_draft_';
 export const CURRENT_VERSION = 4 as const;
 
 /** The coach's default grader, and the lighter model it falls back to if that one is unavailable to the key. */
-export const DEFAULT_COACH_MODEL = 'gemini-3.8-flash';
-export const FALLBACK_COACH_MODEL = 'gemini-3.1-flash-lite';
+export const DEFAULT_COACH_MODEL = 'gemini-4-neon';
+export const FALLBACK_COACH_MODEL = 'gemini-3.8-flash';
 /** Earlier built-in defaults. A saved setting still equal to one of these was never a deliberate choice. */
 export const RETIRED_DEFAULT_COACH_MODELS: readonly string[] = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
 

@@ -123,7 +123,7 @@ export function setCooldown(ms: number) {
 }
 
 /** A thinking model reading a full piece needs longer than the old 12s budget. */
-const JUDGE_TIMEOUT_MS = 40_000;
+const JUDGE_TIMEOUT_MS = 60_000;
 
 async function requestJudge(
   model: string,
