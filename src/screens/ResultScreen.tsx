@@ -4,7 +4,8 @@ import { useApp } from '../state/AppContext';
 import { TierReveal } from '../components/TierReveal';
 import { Button } from '../components/ui/Button';
 import { ProgressBar } from '../components/ui/ProgressBar';
-import { tierLabel } from '../services/scoring';
+import { TIER_FLOORS, nextTierUp, tierLabel, tierToDollars } from '../services/scoring';
+import { CoachSteps } from '../components/CoachSteps';
 import { DIMENSIONS, DIMENSION_ORDER } from '../data/dimensionTheme';
 import { WritingShapeRadar } from '../components/visuals/WritingShapeRadar';
 import { averageBreakdown, recommendSkill } from '../services/writerMemory';
@@ -53,6 +54,9 @@ export function ResultScreen() {
   const recommended = recommendSkill(state.memory, state.craft.masteredSkills);
   const reviseTarget = DIMENSION_ORDER.reduce((lowest, dimension) => (judge.breakdown[dimension] < judge.breakdown[lowest] ? dimension : lowest), DIMENSION_ORDER[0]);
   const canRevise = (entry.revisionCount ?? 0) < 2 && judge.tier !== 'platinum';
+  const nextTier = nextTierUp(judge.tier);
+  const steps = judge.nextSteps ?? [];
+  const pointsToNext = nextTier ? Math.max(1, TIER_FLOORS[nextTier] - judge.score) : 0;
 
   return (
     <>
@@ -138,10 +142,18 @@ export function ResultScreen() {
             {judge.strengths.length > 0 && (
               <section className="atlas-panel" aria-labelledby="worked-title"><div className="flex items-center gap-2 mb-2"><Sparkles size={16} className="text-moss" aria-hidden="true" /><h2 id="worked-title" className="atlas-heading atlas-heading-small">What worked</h2></div><ul className="space-y-2 text-caption text-text-muted font-serif">{judge.strengths.map((strength, index) => <li key={`${strength}-${index}`} className="flex gap-2"><span className="text-moss shrink-0">·</span><span>{strength}</span></li>)}</ul></section>
             )}
-            {judge.suggestions.length > 0 && (
+            {steps.length === 0 && judge.suggestions.length > 0 && (
               <section className="atlas-panel" aria-labelledby="next-title"><div className="flex items-center gap-2 mb-2"><PenLine size={16} className="text-gold" aria-hidden="true" /><h2 id="next-title" className="atlas-heading atlas-heading-small">Try next</h2></div><ul className="space-y-2 text-caption text-text-muted font-serif">{judge.suggestions.map((suggestion, index) => <li key={`${suggestion}-${index}`} className="flex gap-2"><span className="text-gold shrink-0">·</span><span>{suggestion}</span></li>)}</ul></section>
             )}
           </div>
+
+          {steps.length > 0 && (
+            <section className="atlas-panel" aria-labelledby="path-title">
+              <div className="flex items-center gap-2 mb-1"><PenLine size={16} className="text-gold" aria-hidden="true" /><h2 id="path-title" className="atlas-heading atlas-heading-small">{nextTier ? `Your path to ${tierLabel(nextTier)}` : 'Ideas to stretch your next piece'}</h2></div>
+              <p className="text-caption text-text-muted mb-3 leading-snug">{nextTier ? `You are ${pointsToNext} ${pointsToNext === 1 ? 'point' : 'points'} from ${tierLabel(nextTier)} ($${tierToDollars(nextTier).toFixed(2)}). Try these ${steps.length === 1 ? 'idea' : `${steps.length} things`}. Each one comes with an example.` : 'You reached the top tier. Here is how a writer at your level keeps growing.'}</p>
+              <CoachSteps steps={steps} />
+            </section>
+          )}
 
           {canRevise && (
             <section className="atlas-panel atlas-revision-panel">

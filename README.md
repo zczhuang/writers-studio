@@ -10,7 +10,8 @@ A writing-practice web app for writers ages 11–13 that **pays real money** for
 - **Achievement cabinet** — collectible medallions, earned dates, progress toward locked badges, and the three closest goals
 - **A clearer finish** — result screens show XP gained, rank progress, level-up celebrations, today's mission progress, and targeted coach feedback
 - Four writing modes (Scene, Story, Mystery, Word Upgrade) with 34 prompts
-- AI coach via **Google Gemini** (`gemini-3.1-flash-lite` by default) grades each piece on 5 dimensions: vocabulary, imagery, voice, structure, originality
+- AI coach via **Google Gemini** (`gemini-3.8-flash` by default, falling back to `gemini-3.1-flash-lite` if the key cannot use it) grades each piece on 5 dimensions: vocabulary, imagery, voice, structure, originality
+- **Generous, concrete feedback** — the coach grades as an encouraging teacher would for the writer's age, then gives three "do this" steps toward the next tier, each pairing a line from the piece with a rewritten example
 - Heuristic fallback works fully offline
 - **Persistent writer-memory** — the coach remembers each writer across sessions (per-dimension mastery, growth edge, a vocabulary vault) and personalizes feedback. Memory is stored offline-first and, when configured, included in the writer's private cloud backup. When the Gemini coach is enabled, selected derived coaching context is sent with the writing; the context instructs the coach to personalize feedback without changing the rubric score. Submission delimiters help separate writing from instructions.
 - **"Did you grow?"** — the coach recalls the skill it last nudged and celebrates real improvement
@@ -19,9 +20,10 @@ A writing-practice web app for writers ages 11–13 that **pays real money** for
 - **Adaptive prompts** — the prompt list surfaces challenges that build your weakest skill first
 - **Parent growth dashboard** — behind the PIN: a now-vs-start "writing shape" radar, per-dimension trends, words learned, and skills mastered
 - **Growth visuals** — a "writing shape" radar (this piece vs. your usual), per-dimension sparklines, and dimension-colored score bars
-- Tiered earnings: **Bronze $0.10**, **Silver $0.25**, **Gold $0.50**, **Platinum $1.00**
+- Tiered earnings: **Bronze $0.25** (score 40+), **Silver $0.50** (55+), **Gold $1.00** (70+), **Platinum $2.00** (85+)
 - Parent-pays-IRL ledger gated by a 4-digit PIN
-- Configurable daily cap ($0.50–$5.00)
+- Configurable daily cap ($1–$10, default $3). The cap limits money only: pieces written after it is reached are still saved, graded, and earn XP
+- **Nothing written is discarded** — drafts and in-progress revisions auto-save on every keystroke and never expire; every submitted draft and revision is kept in the Journal
 - Streaks, achievements, grace tokens, journal of every piece
 - **Optional private cloud history** — anonymous per-device Supabase auth, recovery-code linking, conflict-safe snapshots, immutable draft/revision history, and no child email/login
 

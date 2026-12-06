@@ -6,6 +6,17 @@ export const STORAGE_KEY = 'ws_state_v2';
 export const DRAFT_PREFIX = 'ws_draft_';
 export const CURRENT_VERSION = 4 as const;
 
+/** The coach's default grader, and the lighter model it falls back to if that one is unavailable to the key. */
+export const DEFAULT_COACH_MODEL = 'gemini-3.8-flash';
+export const FALLBACK_COACH_MODEL = 'gemini-3.1-flash-lite';
+/** Earlier built-in defaults. A saved setting still equal to one of these was never a deliberate choice. */
+export const RETIRED_DEFAULT_COACH_MODELS: readonly string[] = ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+
+export function resolveCoachModel(saved: string | null | undefined): string {
+  const model = (saved ?? '').trim();
+  return !model || RETIRED_DEFAULT_COACH_MODELS.includes(model) ? DEFAULT_COACH_MODEL : model;
+}
+
 export function makeInitialState(): AppState {
   return {
     version: CURRENT_VERSION,
@@ -35,8 +46,8 @@ export function makeInitialState(): AppState {
       parentPinHash: null,
       parentPinSalt: '',
       geminiApiKey: null,
-      geminiModel: 'gemini-3.1-flash-lite',
-      dailyCapDollars: 1.5,
+      geminiModel: DEFAULT_COACH_MODEL,
+      dailyCapDollars: 3,
       capBehavior: 'forfeit',
       audienceAge: 12,
     },

@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CoachSteps } from '../components/CoachSteps';
 import { BookOpen, Eye, Feather, Lightbulb, Loader2, Pen, Send, Sparkles, Target, Wand } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { getChallenge, MODE_META } from '../data/prompts';
 import { Button } from '../components/ui/Button';
 import { Textarea } from '../components/ui/Textarea';
-import { useDraft } from '../hooks/useDraft';
+import { readDraft, removeDraft, useDraft, writeDraft } from '../hooks/useDraft';
 import { countWords } from '../utils/text';
 import { heuristicJudge } from '../services/heuristic';
 import { judgeWriting, GeminiError, inCooldown } from '../services/gemini';
@@ -25,6 +26,7 @@ import {
   type RevisionRewardDecision,
 } from '../services/revision';
 import { resolveFreshReward, timestampForLocalDay } from '../services/dailyCap';
+import { FALLBACK_COACH_MODEL, resolveCoachModel } from '../state/initialState';
 
 const MODE_ICONS: Record<Mode, LucideIcon> = {
   scene: Eye,
@@ -100,7 +102,13 @@ export function WriteScreen() {
   const revising = state.revisingEntryId
     ? state.entries.find((entry) => entry.id === state.revisingEntryId) ?? null
     : null;
-  const [revisionText, setRevisionText] = useState(() => revising?.text ?? '');
+  // A revision in progress is auto-saved too, so leaving mid-rewrite never loses the new words.
+  const revisionDraftKey = revising ? `revision_${revising.id}` : null;
+  const [revisionText, setRevisionTextState] = useState(() => readDraft(revisionDraftKey) ?? revising?.text ?? '');
+  const setRevisionText = (value: string) => {
+    setRevisionTextState(value);
+    if (revisionDraftKey) writeDraft(revisionDraftKey, value);
+  };
 
   useLayoutEffect(() => {
     latestStateRef.current = state;
@@ -140,7 +148,7 @@ export function WriteScreen() {
   const submissionFloor = Math.max(10, Math.floor(minTarget * 0.5));
   const hasEnoughWords = wordCount >= submissionFloor;
   const canSubmit = hasEnoughWords && !submitting && !revisionLimitReached;
-  const capLocks = cap.capHit && state.settings.capBehavior === 'lock' && !revising;
+  const practiceOnlyToday = cap.capHit && !revising;
 
   const headingId = `${fieldId}-heading`;
   const guideId = `${fieldId}-guides`;
@@ -173,7 +181,7 @@ export function WriteScreen() {
       pushToast('This piece already has two completed revisions.', 'warn');
       return;
     }
-    if (!canSubmit || capLocks || submittingRef.current) return;
+    if (!canSubmit || submittingRef.current) return;
 
     submittingRef.current = true;
     const token = ++submissionTokenRef.current;
@@ -193,7 +201,8 @@ export function WriteScreen() {
           { mode, title: challenge.title, prompt: challenge.prompt },
           {
             apiKey: key,
-            model: state.settings.geminiModel || 'gemini-3.1-flash-lite',
+            model: resolveCoachModel(state.settings.geminiModel),
+            fallbackModel: FALLBACK_COACH_MODEL,
             audienceAge: state.settings.audienceAge,
             coachContext: coachContext(state.memory, mode),
           }
@@ -253,6 +262,7 @@ export function WriteScreen() {
         judge,
         ledgerPatch,
       });
+      removeDraft(`revision_${currentRevision.id}`);
       revisionToast(reward);
       finishSubmission(token);
       dispatch({ type: 'NAV_RESET', screen: 'result' });
@@ -267,12 +277,6 @@ export function WriteScreen() {
       capBehavior: latestState.settings.capBehavior,
       nowMs: now,
     });
-    if (!reward.accepted) {
-      pushToast('You’ve reached today’s reward limit. New submissions open tomorrow.', 'warn');
-      finishSubmission(token);
-      return;
-    }
-
     const entryId = makeId();
     const ledgerId = makeId();
     const entry: Entry = {
@@ -410,7 +414,14 @@ export function WriteScreen() {
                 </>
               )}
 
-              {revising.judge.suggestions.length > 0 && (
+              {revising.judge.nextSteps && revising.judge.nextSteps.length > 0 ? (
+                <div className="mt-3 border-t border-line pt-3">
+                  <div className="mb-2 text-micro font-semibold uppercase tracking-[0.12em] text-text-faint">
+                    Coach notes from the last read
+                  </div>
+                  <CoachSteps steps={revising.judge.nextSteps} />
+                </div>
+              ) : revising.judge.suggestions.length > 0 && (
                 <div className="mt-3 border-t border-line pt-3">
                   <div className="mb-1.5 text-micro font-semibold uppercase tracking-[0.12em] text-text-faint">
                     Coach notes from the last read
@@ -501,20 +512,20 @@ export function WriteScreen() {
           <div className="mt-5 border-t border-ink/10 pt-4">
             <WordGoalTracker id={wordGoalId} count={wordCount} min={minTarget} max={maxTarget} />
             <div className="mt-3 flex items-center justify-between gap-3 text-micro text-ink-muted">
-              <span>{revising ? 'This version saves when you resubmit.' : 'Your draft auto-saves on this device.'}</span>
+              <span>{revising ? 'Your revision auto-saves on this device.' : 'Your draft auto-saves on this device.'}</span>
               <span className="shrink-0 font-medium tabular-nums">{wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
             </div>
           </div>
         </div>
       </section>
 
-      {capLocks && (
-        <div role="status" className="rounded-xl border border-rust/30 bg-rust/10 p-3 text-caption leading-relaxed text-text">
-          You’ve earned today’s max (${cap.cap.toFixed(2)}). New submissions resume tomorrow; saved drafts stay here.
+      {practiceOnlyToday && (
+        <div role="status" className="rounded-xl border border-gold/30 bg-gold/10 p-3 text-caption leading-relaxed text-text">
+          You’ve earned today’s max (${cap.cap.toFixed(2)}) — nice work. Keep writing if you like: this piece is still saved to your journal, read by your coach, and earns XP.
         </div>
       )}
 
-      {!hasEnoughWords && !capLocks && (
+      {!hasEnoughWords && (
         <p className="text-center text-caption text-text-muted" aria-live="polite">
           Give the coach {submissionFloor - wordCount} more {submissionFloor - wordCount === 1 ? 'word' : 'words'} to read before submitting.
         </p>
@@ -531,14 +542,14 @@ export function WriteScreen() {
           }}
           className="sm:flex-1"
         >
-          {revising ? 'Cancel revision' : 'Save & exit'}
+          {revising ? 'Save & finish later' : 'Save & exit'}
         </Button>
         <Button
           type="button"
           variant="gold"
           size="md"
           onClick={submit}
-          disabled={!canSubmit || capLocks}
+          disabled={!canSubmit}
           className="sm:flex-[2]"
         >
           {submitting ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
