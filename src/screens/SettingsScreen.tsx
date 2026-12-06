@@ -6,6 +6,7 @@ import { Input } from '../components/ui/Input';
 import { hashPin, makeSalt } from '../services/pinHash';
 import { pushToast } from '../hooks/useToast';
 import { testGeminiKey } from '../services/gemini';
+import { DEFAULT_COACH_MODEL, FALLBACK_COACH_MODEL, resolveCoachModel } from '../state/initialState';
 import { allowPersistenceWrites, clearPersistence, localPersistencePresentation } from '../state/persistence';
 import { browserDeadlineRuntime, parentAccessIsActive, startDeadlineWatcher } from '../services/accessTiming';
 import { useCloudSync } from '../cloud/CloudSyncContext';
@@ -21,7 +22,6 @@ export function SettingsScreen() {
   const [apiKey, setApiKey] = useState(state.settings.geminiApiKey ?? '');
   const [model, setModel] = useState(state.settings.geminiModel);
   const [cap, setCap] = useState(state.settings.dailyCapDollars);
-  const [capBehavior, setCapBehavior] = useState(state.settings.capBehavior);
   const [pinMode, setPinMode] = useState<'none' | 'set' | 'confirm'>('none');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -65,7 +65,7 @@ export function SettingsScreen() {
   const save = () => {
     if (!ensureParentAccess()) return;
     dispatch({ type: 'UPDATE_WRITER', patch: { name: name.trim() || 'Writer' } });
-    dispatch({ type: 'SET_SETTINGS', settings: { geminiApiKey: apiKey.trim() || null, geminiModel: model.trim() || 'gemini-2.5-flash', dailyCapDollars: cap, capBehavior } });
+    dispatch({ type: 'SET_SETTINGS', settings: { geminiApiKey: apiKey.trim() || null, geminiModel: resolveCoachModel(model), dailyCapDollars: cap } });
     pushToast('Settings updated.', 'success');
   };
 
@@ -94,7 +94,7 @@ export function SettingsScreen() {
     if (!apiKey.trim()) return;
     setTesting(true);
     setKeyOk(null);
-    const ok = await testGeminiKey(apiKey.trim(), model.trim() || 'gemini-3.1-flash-lite');
+    const ok = await testGeminiKey(apiKey.trim(), resolveCoachModel(model));
     if (!ensureParentAccess()) {
       setTesting(false);
       return;
@@ -248,7 +248,7 @@ export function SettingsScreen() {
           hint="Stays on this device. Only sent to Google's Gemini API."
         />
         <div className="mt-3">
-          <Input label="Model" value={model} onChange={(e) => setModel(e.target.value)} hint="e.g. gemini-3.1-flash-lite" />
+          <Input label="Model" value={model} onChange={(e) => setModel(e.target.value)} hint={`Default: ${DEFAULT_COACH_MODEL}. If your key cannot use it, grading falls back to ${FALLBACK_COACH_MODEL}.`} />
         </div>
         <Button variant="ghost" size="sm" onClick={testKey} className="mt-3" disabled={!apiKey.trim() || testing}>
           {testing ? <Loader2 size={14} className="animate-spin" /> : keyOk ? <CheckCircle2 size={14} className="text-moss" /> : null}
@@ -262,32 +262,19 @@ export function SettingsScreen() {
         </div>
         <input
           type="range"
-          min="0.5"
-          max="5"
-          step="0.25"
+          min="1"
+          max="10"
+          step="0.5"
           value={cap}
           onChange={(e) => setCap(Number(e.target.value))}
           className="w-full accent-gold"
         />
         <div className="flex justify-between text-micro text-text-faint mt-1">
-          <span>$0.50</span><span>$5.00</span>
+          <span>$1.00</span><span>$10.00</span>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <button
-            onClick={() => setCapBehavior('forfeit')}
-            className={`p-3 rounded-lg border text-left ${capBehavior === 'forfeit' ? 'border-gold bg-gold/10 text-text' : 'border-line-2 text-text-muted'}`}
-          >
-            <div className="font-semibold text-caption">Forfeit</div>
-            <div className="text-micro text-text-faint">Keep writing past cap — no extra $.</div>
-          </button>
-          <button
-            onClick={() => setCapBehavior('lock')}
-            className={`p-3 rounded-lg border text-left ${capBehavior === 'lock' ? 'border-gold bg-gold/10 text-text' : 'border-line-2 text-text-muted'}`}
-          >
-            <div className="font-semibold text-caption">Lock</div>
-            <div className="text-micro text-text-faint">Block submit until tomorrow.</div>
-          </button>
-        </div>
+        <p className="mt-4 text-caption text-text-muted leading-relaxed">
+          Rewards: Bronze $0.25 · Silver $0.50 · Gold $1.00 · Platinum $2.00. Once today&rsquo;s cap is reached, new pieces are still saved, graded, and earn XP. They just don&rsquo;t add money.
+        </p>
       </Section>
 
       <Section icon={<ShieldCheck size={16} />} title="Parent PIN">

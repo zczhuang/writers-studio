@@ -1,4 +1,4 @@
-import type { Challenge, JudgeBreakdown, JudgeResult } from '../types';
+import type { Challenge, CoachStep, JudgeBreakdown, JudgeResult } from '../types';
 import { CLICHES, SENSORY, SENSORY_BY_SENSE, STRONG_VERBS, VAGUE, senseOf } from '../data/wordLists';
 import { clamp, countWords, sentenceLengths, splitSentences, stdev, tokens, typeTokenRatio } from '../utils/text';
 import { normalizeJudge } from './scoring';
@@ -122,18 +122,80 @@ function pickStrengths(b: JudgeBreakdown, c: Counts): string[] {
   if (b.voice >= 7) out.push('Real voice on the page — I can hear someone telling this.');
   if (b.structure >= 7) out.push('Nice variety in sentence lengths — the rhythm carries the reader.');
   if (b.vocabulary >= 8) out.push('Precise, varied vocabulary — barely any repeated words.');
-  if (out.length === 0 && c.wordCount >= 30) out.push('Solid effort — every piece is practice.');
+  if (out.length === 0 && c.wordCount >= 30) out.push('You finished a whole piece and stayed with the idea. That is the hard part.');
   return out.slice(0, 3);
 }
 
-function pickSuggestions(b: JudgeBreakdown, c: Counts, target: [number, number]): string[] {
-  const out: string[] = [];
-  if (c.wordCount < target[0]) out.push(`Try for ${target[0]}–${target[1]} words — you're at ${c.wordCount}.`);
-  if (b.imagery < 5) out.push('Add 1–2 sensory details — what could you hear or smell?');
-  if (c.vague > 0) out.push(`Swap out ${c.vague} vague word${c.vague > 1 ? 's' : ''} (like "nice" or "big") for something specific.`);
-  if (b.originality < 5) out.push('Try one specific simile or metaphor — what is this scene LIKE?');
-  if (b.structure < 5) out.push('Mix sentence lengths — try one short, one long.');
-  if (b.voice < 5) out.push('Add a small detail of voice — a quick joke, an opinion, a question.');
+/** The first sentence of the piece that contains a vague word, plus that word. */
+function firstVagueSentence(text: string): { sentence: string; word: string } | null {
+  for (const sentence of splitSentences(text)) {
+    const word = tokens(sentence).find((w) => VAGUE.has(w));
+    if (word && countWords(sentence) <= 30) return { sentence: sentence.trim(), word };
+  }
+  return null;
+}
+
+/**
+ * Offline version of the coach's "do this, here is an example" steps. It cannot
+ * rewrite her sentence the way the AI coach can, so each step pairs a line from
+ * her piece with a model sentence showing the technique.
+ */
+function pickNextSteps(text: string, b: JudgeBreakdown, c: Counts, target: [number, number]): CoachStep[] {
+  const sentences = splitSentences(text).map((s) => s.trim()).filter((s) => countWords(s) >= 3 && countWords(s) <= 30);
+  const first = sentences[0] ?? '';
+  const last = sentences[sentences.length - 1] ?? '';
+  const out: CoachStep[] = [];
+
+  if (c.wordCount < target[0]) {
+    out.push({
+      action: `Add two or three more sentences about what happens next. You are at ${c.wordCount} words, and ${target[0]}–${target[1]} gives the reader a full scene.`,
+      before: last,
+      after: 'Then I heard it again: a slow scrape, like a chair being dragged across the floor upstairs.',
+    });
+  }
+  const vague = firstVagueSentence(text);
+  if (vague) {
+    out.push({
+      action: `Swap the word "${vague.word}" for a detail the reader can picture.`,
+      before: vague.sentence,
+      after: 'Instead of "a big dog", try "a dog so tall its tail swept the cups off the table".',
+    });
+  }
+  if (b.imagery < 7) {
+    out.push({
+      action: 'Add one sound or smell right after this sentence, so the reader is standing there with you.',
+      before: first,
+      after: 'The air smelled like wet leaves, and somewhere a screen door kept banging.',
+    });
+  }
+  if (b.originality < 7) {
+    out.push({
+      action: 'Add one comparison of your own. Finish the thought "it was like…" in a way nobody else would.',
+      before: last,
+      after: 'The silence sat on the room like a cat that refused to move.',
+    });
+  }
+  if (b.structure < 7) {
+    out.push({
+      action: 'Put one very short sentence right after a long one to make the moment land.',
+      before: sentences.reduce((longest, s) => (countWords(s) > countWords(longest) ? s : longest), ''),
+      after: 'I ran until the streetlights blurred and my lungs burned. Then I stopped.',
+    });
+  }
+  if (b.voice < 7) {
+    out.push({
+      action: 'Let us hear what you (or your character) think about this: a quick opinion, joke or question.',
+      before: first,
+      after: 'Honestly, who leaves a door like that unlocked?',
+    });
+  }
+  if (out.length < 3) {
+    out.push({
+      action: 'End on an image instead of an explanation. Leave the reader with something to see.',
+      before: last,
+      after: 'The porch light flickered twice and went out.',
+    });
+  }
   return out.slice(0, 3);
 }
 
@@ -163,6 +225,11 @@ export function heuristicJudge(text: string, challenge: Challenge): JudgeResult 
       breakdown: { vocabulary: 0, imagery: 0, voice: 0, structure: 0, originality: 0 },
       strengths: [],
       suggestions: [`Try writing at least ${minTarget} words — you've got more to say.`],
+      nextSteps: [{
+        action: `Write at least ${minTarget} words so your coach has a scene to read. Start with where you are and one thing you notice.`,
+        before: '',
+        after: 'The hallway was dark except for a thin line of light under the last door.',
+      }],
       celebrate: '',
     }, 'heuristic');
   }
@@ -172,14 +239,19 @@ export function heuristicJudge(text: string, challenge: Challenge): JudgeResult 
 
   // Composite = sum × 2 → /100
   let composite = (b.vocabulary + b.imagery + b.voice + b.structure + b.originality) * 2;
-  // Cap at 49 if heavily under target
-  if (wordCount < minTarget * 0.6) composite = Math.min(composite, 49);
+  // Offline scoring only counts signals, so it under-reads feeling and ideas a
+  // person would credit. Give a finished piece the same benefit of the doubt the
+  // AI coach is asked to give.
+  if (wordCount >= minTarget) composite += 8;
+  composite = Math.min(100, composite);
+  // A piece well under the target can still medal, but not above silver.
+  if (wordCount < minTarget * 0.6) composite = Math.min(composite, 69);
 
   return normalizeJudge({
     score: composite,
     breakdown: b,
     strengths: pickStrengths(b, counts),
-    suggestions: pickSuggestions(b, counts, challenge.targetWords),
+    nextSteps: pickNextSteps(text, b, counts, challenge.targetWords),
     celebrate: pickCelebrate(text),
   }, 'heuristic');
 }

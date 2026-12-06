@@ -17,7 +17,7 @@ export function OnboardingScreen() {
   const [pinError, setPinError] = useState('');
   const [shake, setShake] = useState(0);
   const [apiKey, setApiKey] = useState('');
-  const [cap, setCap] = useState(1.5);
+  const [cap, setCap] = useState(3);
 
   const go = (next: Step) => setStep(next);
 
@@ -154,15 +154,15 @@ export function OnboardingScreen() {
             </div>
             <input
               type="range"
-              min="0.5"
-              max="5"
-              step="0.25"
+              min="1"
+              max="10"
+              step="0.5"
               value={cap}
               onChange={(e) => setCap(Number(e.target.value))}
               className="w-full accent-gold"
             />
             <div className="flex justify-between text-micro text-text-faint mt-1">
-              <span>$0.50</span><span>$5.00</span>
+              <span>$1.00</span><span>$10.00</span>
             </div>
             <Button variant="gold" fullWidth onClick={finish} className="mt-6">
               <Check size={16} /> Start writing

@@ -8,6 +8,7 @@ import {
   resolveRevisionReward,
 } from '../src/services/revision.ts';
 import { reducer } from '../src/state/reducer.ts';
+import { mapScoreToTier, normalizeJudge, tierToDollars } from '../src/services/scoring.ts';
 import { CURRENT_VERSION, STORAGE_KEY, makeInitialState } from '../src/state/initialState.ts';
 import { hydrate } from '../src/state/persistence.ts';
 import {
@@ -265,13 +266,21 @@ for (const capBehavior of ['lock', 'forfeit']) {
   }
 }
 
-test('a staged fresh submission is rejected if lock-mode cap fills before reducer commit', () => {
+test('a full cap never blocks saving: a legacy lock-mode submission is kept as a practice piece', () => {
   const stagedAction = freshSubmitAction({ tier: 'bronze' });
   const state = makeState({ ledger: makeLedger({ amount: 1 }), cap: 1, capBehavior: 'lock' });
   const next = reducer(state, stagedAction);
+  const added = next.earnings.ledger.find((row) => row.id === 'ledger-new');
 
-  assert.strictEqual(next, state);
-  assert.equal(next.earnings.ledger.some((row) => row.id === 'ledger-new'), false);
+  assert.equal(next.entries.length, state.entries.length + 1);
+  assert.equal(next.entries.at(-1).id, 'entry-new');
+  assert.equal(added.amount, 0);
+  assert.equal(added.status, 'forfeited');
+  assert.equal(next.earnings.lifetimePending, 1);
+  assert.deepEqual(
+    resolveFreshReward({ ledgerEntries: state.earnings.ledger, candidateTier: 'bronze', dailyCapDollars: 1, capBehavior: 'lock', nowMs: Date.now() }),
+    { accepted: true, amount: 0, status: 'forfeited' },
+  );
 });
 
 test('fresh submission at zero remaining stays practice-only in forfeit mode', () => {
@@ -309,8 +318,8 @@ test('a clipped prior award receives only the higher-tier difference, not a reco
     nowMs: NOW,
   });
 
-  assert.equal(decision.addedAmount, 0.25);
-  assert.deepEqual(decision.patch, { amount: 0.35, tier: 'gold', status: 'pending' });
+  assert.equal(decision.addedAmount, 0.5);
+  assert.deepEqual(decision.patch, { amount: 0.6, tier: 'gold', status: 'pending' });
 });
 
 test('lower-scoring revision updates current feedback but retains the best earned reward and max score', () => {
@@ -346,8 +355,8 @@ test('reducer ignores a forged ledgerPatch and derives the eligible increase its
   const next = reducer(state, reviseAction({ tier: 'gold' }));
   const ledger = next.earnings.ledger[0];
 
-  assert.deepEqual(ledger, { ...state.earnings.ledger[0], amount: 0.5, tier: 'gold', status: 'pending' });
-  assert.equal(next.earnings.lifetimePending, 0.5);
+  assert.deepEqual(ledger, { ...state.earnings.ledger[0], amount: 0.75, tier: 'gold', status: 'pending' });
+  assert.equal(next.earnings.lifetimePending, 0.75);
   assert.equal(next.earnings.lifetimePaid, 0);
 });
 
@@ -652,4 +661,30 @@ test('v2 hydration preserves money, writing, PIN, and totals while backfilling v
   assert.equal(hydrated.revisingEntryId, null);
   assert.equal(hydrated.parentUnlockedUntil, 0);
   assert.equal(hydrated.parentGateTarget, null);
+});
+
+test('relaxed tiers and raised rewards: thresholds and payouts', () => {
+  assert.deepEqual([39, 40, 54, 55, 69, 70, 84, 85, 100].map(mapScoreToTier),
+    ['none', 'bronze', 'bronze', 'silver', 'silver', 'gold', 'gold', 'platinum', 'platinum']);
+  assert.deepEqual(['none', 'bronze', 'silver', 'gold', 'platinum'].map(tierToDollars), [0, 0.25, 0.5, 1, 2]);
+});
+
+test('coach steps survive normalization with their examples and feed plain suggestions', () => {
+  const judge = normalizeJudge({
+    score: 62,
+    breakdown: { vocabulary: 6, imagery: 6, voice: 6, structure: 6, originality: 7 },
+    strengths: ['"ears flat" shows speed'],
+    nextSteps: [
+      { action: 'Tell us what the yard smelled like.', before: 'Rusty ran.', after: 'Rusty tore through the cut grass.' },
+      { action: '', before: 'x', after: 'y' },
+      'not a step',
+    ],
+    celebrate: 'Rusty ran.',
+  }, 'gemini');
+
+  assert.deepEqual(judge.nextSteps, [
+    { action: 'Tell us what the yard smelled like.', before: 'Rusty ran.', after: 'Rusty tore through the cut grass.' },
+  ]);
+  assert.deepEqual(judge.suggestions, ['Tell us what the yard smelled like.']);
+  assert.equal(judge.tier, 'silver');
 });

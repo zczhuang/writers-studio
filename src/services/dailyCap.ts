@@ -59,21 +59,19 @@ export function summarizeDailyCap(
 
 /**
  * Resolve a new piece's reward from durable ledger data, never from a caller's
- * proposed amount. Lock mode rejects a new piece once the cap is already full;
- * both modes clip an otherwise valid reward to the exact room left today.
+ * proposed amount. The cap only ever limits money: every piece is accepted and
+ * saved, and the reward is clipped to the exact room left today (a full cap
+ * means a practice-only piece). `capBehavior` is kept for stored settings but
+ * no longer blocks a submission — a blocked submission was writing that never
+ * reached the journal.
  */
 export function resolveFreshReward({
   ledgerEntries,
   candidateTier,
   dailyCapDollars,
-  capBehavior,
   nowMs,
 }: ResolveFreshRewardInput): FreshRewardDecision {
   const summary = summarizeDailyCap(ledgerEntries, dailyCapDollars, isoFromTimestamp(nowMs));
-
-  if (capBehavior === 'lock' && summary.capHit) {
-    return { accepted: false, amount: 0, status: 'forfeited' };
-  }
 
   const nominalCents = toCents(tierToDollars(candidateTier));
   const awardedCents = Math.min(nominalCents, toCents(summary.remaining));

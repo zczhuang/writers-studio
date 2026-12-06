@@ -11,12 +11,24 @@ export interface JudgeBreakdown {
   originality: number;
 }
 
+/** One concrete "do this to climb a tier" step, with a worked example. */
+export interface CoachStep {
+  /** What to do, in one plain sentence. */
+  action: string;
+  /** A phrase quoted from the writer's own piece that the step applies to ('' when general). */
+  before: string;
+  /** What that phrase could look like after applying the step — a model, not a replacement. */
+  after: string;
+}
+
 export interface JudgeResult {
   score: number;
   tier: Tier;
   breakdown: JudgeBreakdown;
   strengths: string[];
   suggestions: string[];
+  /** Concrete steps toward the next tier, each with an example. Absent on older grades. */
+  nextSteps?: CoachStep[];
   celebrate: string;
   source: JudgeSource;
 }

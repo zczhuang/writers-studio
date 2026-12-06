@@ -20,12 +20,12 @@ import type {
   WriterMemory,
   WriterState,
 } from '../types';
-import { mapScoreToTier } from '../services/scoring';
+import { mapScoreToTier, normalizeCoachSteps } from '../services/scoring';
 import { buildMemory, emptyMemory, entriesWithLatestValidGrading, hasValidGrading } from '../services/writerMemory';
 import { countWords } from '../utils/text';
 import { isoFromTimestamp } from '../utils/date';
 import { stableId, stableStringify } from '../utils/stable';
-import { CURRENT_VERSION, makeInitialState } from './initialState';
+import { CURRENT_VERSION, makeInitialState, resolveCoachModel } from './initialState';
 import { acceptedRevisionVersionIds, baselineFingerprint, operationMatchesRewardFacts, operationTotals } from './progress';
 
 const MODES: Mode[] = ['scene', 'story', 'mystery', 'upgrade'];
@@ -144,6 +144,7 @@ function normalizeJudgeValue(raw: unknown): { judge: JudgeResult; complete: bool
     breakdown[dimension] = Math.max(0, Math.min(10, finite(breakdownSource[dimension], 0)));
   }
   const score = Math.max(0, Math.min(100, finite(source.score, 0)));
+  const nextSteps = normalizeCoachSteps(source.nextSteps);
   return {
     complete,
     judge: {
@@ -152,6 +153,7 @@ function normalizeJudgeValue(raw: unknown): { judge: JudgeResult; complete: bool
       breakdown,
       strengths: stringArray(source.strengths).slice(0, 12),
       suggestions: stringArray(source.suggestions).slice(0, 12),
+      ...(nextSteps.length > 0 ? { nextSteps } : {}),
       celebrate: stringValue(source.celebrate),
       source: source.source === 'gemini' ? 'gemini' : 'heuristic',
     },
@@ -561,7 +563,7 @@ function normalizeSettings(raw: unknown, fresh: Settings): Settings {
     parentPinHash: typeof source.parentPinHash === 'string' ? source.parentPinHash : fresh.parentPinHash,
     parentPinSalt: stringValue(source.parentPinSalt, fresh.parentPinSalt),
     geminiApiKey: typeof source.geminiApiKey === 'string' ? source.geminiApiKey : fresh.geminiApiKey,
-    geminiModel: stringValue(source.geminiModel, fresh.geminiModel),
+    geminiModel: resolveCoachModel(stringValue(source.geminiModel, fresh.geminiModel)),
     dailyCapDollars: Math.max(0, finite(source.dailyCapDollars, fresh.dailyCapDollars)),
     capBehavior: source.capBehavior === 'lock' ? 'lock' : source.capBehavior === 'forfeit' ? 'forfeit' : fresh.capBehavior,
     audienceAge: counter(source.audienceAge, fresh.audienceAge),

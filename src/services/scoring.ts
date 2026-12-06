@@ -1,19 +1,33 @@
-import type { Tier, JudgeResult, JudgeBreakdown } from '../types';
+import type { CoachStep, Tier, JudgeResult, JudgeBreakdown } from '../types';
+
+/** Lowest score that earns each paid tier. Deliberately generous: honest effort should land on a medal. */
+export const TIER_FLOORS = { bronze: 40, silver: 55, gold: 70, platinum: 85 } as const;
+
+/** The tier one step above, or null at the top. */
+export function nextTierUp(tier: Tier): Exclude<Tier, 'none'> | null {
+  switch (tier) {
+    case 'none':     return 'bronze';
+    case 'bronze':   return 'silver';
+    case 'silver':   return 'gold';
+    case 'gold':     return 'platinum';
+    default:         return null;
+  }
+}
 
 export function mapScoreToTier(score: number): Tier {
-  if (score < 50) return 'none';
-  if (score < 65) return 'bronze';
-  if (score < 80) return 'silver';
-  if (score < 92) return 'gold';
+  if (score < TIER_FLOORS.bronze) return 'none';
+  if (score < TIER_FLOORS.silver) return 'bronze';
+  if (score < TIER_FLOORS.gold) return 'silver';
+  if (score < TIER_FLOORS.platinum) return 'gold';
   return 'platinum';
 }
 
 export function tierToDollars(tier: Tier): number {
   switch (tier) {
-    case 'bronze':   return 0.10;
-    case 'silver':   return 0.25;
-    case 'gold':     return 0.50;
-    case 'platinum': return 1.00;
+    case 'bronze':   return 0.25;
+    case 'silver':   return 0.50;
+    case 'gold':     return 1.00;
+    case 'platinum': return 2.00;
     case 'none':
     default:         return 0;
   }
@@ -61,13 +75,34 @@ export function normalizeJudge(raw: unknown, source: 'gemini' | 'heuristic'): Ju
   const arr = (v: unknown): string[] => Array.isArray(v) ? v.filter((s) => typeof s === 'string' && s.trim().length > 0).slice(0, 4) : [];
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+  const nextSteps = normalizeCoachSteps(obj.nextSteps);
+  // Older screens (and the revision panel) read plain-string suggestions, so keep them in step.
+  const suggestions = arr(obj.suggestions);
+
   return {
     score,
     tier,
     breakdown,
     strengths: arr(obj.strengths),
-    suggestions: arr(obj.suggestions),
+    suggestions: suggestions.length > 0 ? suggestions : nextSteps.map((step) => step.action).slice(0, 4),
+    ...(nextSteps.length > 0 ? { nextSteps } : {}),
     celebrate: str(obj.celebrate),
     source,
   };
+}
+
+/** Defensive read of the coach's "do this → here is an example" steps (from Gemini, storage, or cloud). */
+export function normalizeCoachSteps(raw: unknown): CoachStep[] {
+  if (!Array.isArray(raw)) return [];
+  const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const steps: CoachStep[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const source = item as Record<string, unknown>;
+    const action = text(source.action, 400);
+    if (!action) continue;
+    steps.push({ action, before: text(source.before, 400), after: text(source.after, 600) });
+    if (steps.length === 4) break;
+  }
+  return steps;
 }
